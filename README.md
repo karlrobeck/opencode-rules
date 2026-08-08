@@ -11,16 +11,19 @@ Cursor-style, path-aware instruction rules for [OpenCode](https://opencode.ai).
 
 ## Installation
 
-After publishing the package, add it to your OpenCode configuration:
+After publishing to npm, install it with:
 
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugin": ["opencode-rules"]
-}
+```bash
+opencode plugin opencode-rules
 ```
 
-For local development, reference this checkout directly:
+Install directly from this GitHub repository with Bun's Git specifier:
+
+```bash
+opencode plugin git+https://github.com/karlrobeck/opencode-rules.git
+```
+
+For local development, reference this checkout directly in `opencode.json`:
 
 ```json
 {

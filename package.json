@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "description": "Cursor-style, path-aware rules for OpenCode.",
   "type": "module",
-  "module": "index.ts",
-  "exports": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./server": "./index.ts"
+  },
   "files": [
     "index.ts",
     "README.md"
@@ -15,6 +17,9 @@
   },
   "dependencies": {
     "@opencode-ai/plugin": "1.18.15"
+  },
+  "engines": {
+    "opencode": ">=1.18.0 <2"
   },
   "devDependencies": {
     "@types/bun": "latest",
