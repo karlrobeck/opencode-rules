@@ -34,14 +34,37 @@ For local development, reference this checkout directly in `opencode.json`:
 
 Quit and restart OpenCode after changing its plugin configuration.
 
+### Additional Rule Directories
+
+Add worktree-relative rule directories with the plugin's `rules` option. Entries support Bun glob syntax and matched directories are scanned recursively for `.mdc` files.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": [
+    "opencode-helicone-session",
+    [
+      "opencode-rules",
+      {
+        "rules": ["docs/standards/*", "packages/*/.rules"]
+      }
+    ],
+    "@nick-vi/opencode-type-inject"
+  ]
+}
+```
+
+Plugin options belong to the same two-item array as `opencode-rules`. Other plugins remain separate entries and do not receive the `rules` option. Configured directories supplement the default locations below rather than replacing them.
+
 ## Rule Locations
 
 The plugin scans `.mdc` files recursively from both locations:
 
 - `~/.config/opencode/rules/` for personal rules shared by every project.
 - `.opencode/rules/` at the active worktree root for project rules.
+- Directories matched by `rules` in the plugin options.
 
-Global rules load before project rules; each source is sorted by path. A rule file reached through multiple paths, such as a symlink, is loaded once.
+Global rules load before project rules, followed by configured directories in option order; each source is sorted by path. A rule file reached through multiple paths, such as overlapping globs or a symlink, is loaded once.
 
 ## Rule Format
 

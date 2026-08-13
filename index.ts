@@ -1,10 +1,14 @@
 import { readdir, realpath, readFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { isAbsolute, relative, resolve, sep } from "node:path"
-import type { Plugin } from "@opencode-ai/plugin"
+import type { Plugin, PluginOptions } from "@opencode-ai/plugin"
 
 const RULE_DIRECTORIES = [".opencode/rules", resolve(homedir(), ".config/opencode/rules")]
 const FILE_ARGUMENT_NAMES = ["filePath", "path", "file", "filename"]
+
+export type RulesOptions = {
+  rules?: string[]
+}
 
 export type Rule = {
   source: string
@@ -89,9 +93,36 @@ async function findRuleFiles(directory: string): Promise<string[]> {
   }
 }
 
-export async function loadRules(worktree: string): Promise<Rule[]> {
-  const directories = [RULE_DIRECTORIES[1]!, resolve(worktree, RULE_DIRECTORIES[0]!)]
-  const files = (await Promise.all(directories.map(findRuleFiles))).flatMap((files) => files.sort())
+function configuredRuleGlob(directory: string): Bun.Glob {
+  const path = directory.replaceAll("\\", "/").replace(/\/+$/, "")
+  return new Bun.Glob(`${path}/**/*.mdc`)
+}
+
+async function findConfiguredRuleFiles(worktree: string, directories: string[]): Promise<string[]> {
+  const files = await Promise.all(
+    directories.map(async (directory) =>
+      Array.fromAsync(
+        configuredRuleGlob(directory).scan({ cwd: worktree, absolute: true, dot: true, onlyFiles: true }),
+      ),
+    ),
+  )
+  return files.flatMap((files) => files.sort())
+}
+
+export function parseOptions(options: PluginOptions | undefined): RulesOptions {
+  if (options?.rules === undefined) return {}
+  if (!Array.isArray(options.rules) || options.rules.some((path) => typeof path !== "string" || path.trim() === "")) {
+    throw new TypeError('[opencode-rules] "rules" must be an array of non-empty directory paths')
+  }
+  return { rules: options.rules }
+}
+
+export async function loadRules(worktree: string, configuredDirectories: string[] = []): Promise<Rule[]> {
+  const defaultDirectories = [RULE_DIRECTORIES[1]!, resolve(worktree, RULE_DIRECTORIES[0]!)]
+  const files = [
+    ...(await Promise.all(defaultDirectories.map(findRuleFiles))).flatMap((files) => files.sort()),
+    ...(await findConfiguredRuleFiles(worktree, configuredDirectories)),
+  ]
   const seen = new Set<string>()
   const rules: Rule[] = []
 
@@ -148,7 +179,8 @@ function getFilePath(args: Record<string, unknown>, worktree: string): string | 
   }
 }
 
-const OpenCodeRules: Plugin = async ({ worktree }) => {
+const OpenCodeRules: Plugin = async ({ worktree }, options) => {
+  const { rules: directories = [] } = parseOptions(options)
   const tracker = new RuleTracker()
 
   return {
@@ -159,7 +191,7 @@ const OpenCodeRules: Plugin = async ({ worktree }) => {
     },
     "experimental.chat.system.transform": async (input, output) => {
       if (!input.sessionID) return
-      const rules = tracker.consume(input.sessionID, await loadRules(worktree), worktree)
+      const rules = tracker.consume(input.sessionID, await loadRules(worktree, directories), worktree)
       for (const rule of rules) {
         output.system.push(`## Rule: ${rule.source}\n${rule.body}`)
       }

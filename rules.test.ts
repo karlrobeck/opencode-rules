@@ -1,10 +1,19 @@
 import { describe, expect, test } from "bun:test"
-import { matchesRule, parseRule, RuleTracker, type Rule } from "./index"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { loadRules, matchesRule, parseOptions, parseRule, RuleTracker, type Rule } from "./index"
 
 const worktree = "/project"
 
 function rule(source: string, globs: string[], alwaysApply = false): Rule {
   return { source, body: "Follow this rule.", globs, alwaysApply }
+}
+
+async function writeRule(worktree: string, path: string): Promise<void> {
+  const file = join(worktree, path)
+  await mkdir(join(file, ".."), { recursive: true })
+  await writeFile(file, `---\nalwaysApply: true\n---\nRule from ${path}`)
 }
 
 describe("parseRule", () => {
@@ -21,6 +30,57 @@ describe("parseRule", () => {
 
   test("rejects rules with no applicability", () => {
     expect(parseRule("empty.mdc", "---\ndescription: Empty\n---\nNothing")).toBeUndefined()
+  })
+})
+
+describe("parseOptions", () => {
+  test("accepts rule directories alongside unrelated plugin options", () => {
+    expect(parseOptions({ rules: ["docs/standards/*"], unrelated: true })).toEqual({
+      rules: ["docs/standards/*"],
+    })
+  })
+
+  test("rejects invalid rule directories", () => {
+    expect(() => parseOptions({ rules: "docs/standards" })).toThrow()
+    expect(() => parseOptions({ rules: [""] })).toThrow()
+    expect(() => parseOptions({ rules: [42] })).toThrow()
+  })
+})
+
+describe("loadRules", () => {
+  test("adds exact and globbed directories to the default project directory", async () => {
+    const worktree = await mkdtemp(join(tmpdir(), "opencode-rules-"))
+    try {
+      await writeRule(worktree, ".opencode/rules/default.mdc")
+      await writeRule(worktree, "docs/shared/shared.mdc")
+      await writeRule(worktree, "docs/standards/api/api.mdc")
+      await writeRule(worktree, "docs/standards/web/nested/web.mdc")
+      await writeRule(worktree, "docs/standards/root.mdc")
+
+      const rules = await loadRules(worktree, ["docs/shared", "docs/standards/*"])
+      const sources = rules.filter((rule) => rule.source.startsWith(worktree)).map((rule) => rule.source)
+
+      expect(sources).toEqual([
+        join(worktree, ".opencode/rules/default.mdc"),
+        join(worktree, "docs/shared/shared.mdc"),
+        join(worktree, "docs/standards/api/api.mdc"),
+        join(worktree, "docs/standards/web/nested/web.mdc"),
+      ])
+    } finally {
+      await rm(worktree, { recursive: true, force: true })
+    }
+  })
+
+  test("deduplicates rule files found through overlapping configured paths", async () => {
+    const worktree = await mkdtemp(join(tmpdir(), "opencode-rules-"))
+    try {
+      await writeRule(worktree, "docs/standards/api/api.mdc")
+      const rules = await loadRules(worktree, ["docs/standards/*", "docs/standards/api"])
+      const matches = rules.filter((rule) => rule.source === join(worktree, "docs/standards/api/api.mdc"))
+      expect(matches).toHaveLength(1)
+    } finally {
+      await rm(worktree, { recursive: true, force: true })
+    }
   })
 })
 
